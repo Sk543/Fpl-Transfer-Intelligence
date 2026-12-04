@@ -24,7 +24,7 @@ h1 {letter-spacing:-0.04em;}
 """, unsafe_allow_html=True)
 
 st.title("⚽ FPL Transfer Intelligence")
-st.caption("Live FPL analytics • transparent transfer ratings • read-only and independent fan project")
+st.caption("Live FPL data • player rankings • transfer ideas. No transfers are made.")
 
 with st.sidebar:
     st.header("Settings")
@@ -36,10 +36,10 @@ with st.sidebar:
         bank_default = 0.0
     else:
         team_id, bank_default = TEAM_PRESETS[selected_team]
-    st.caption("Preset bank values are from 4 Dec screenshots; check yours before using.")
-    horizon = st.segmented_control("Fixtures to consider", options=[1, 3, 5], default=3,
+    st.caption("These bank balances are from 4 Dec. Update yours if they have changed.")
+    horizon = st.segmented_control("Gameweeks to look at", options=[1, 3, 5], default=3,
                                    format_func=lambda v: f"{v} GW")
-    risk = st.select_slider("Risk approach", options=["Safe", "Balanced", "Aggressive"], value="Balanced")
+    risk = st.select_slider("Transfer style", options=["Safe", "Balanced", "Aggressive"], value="Balanced")
     bank_m = st.number_input("Bank balance (£m)", min_value=0.0, max_value=50.0,
                              value=bank_default, step=0.1, format="%.1f", key=f"bank_{team_id}",
                              help="Enter your CURRENT bank balance from FPL, not last week's balance.")
@@ -71,14 +71,14 @@ if df.empty:
     st.error("No player data was returned.")
     st.stop()
 
-st.caption(f"Analysing gameweeks **{start_gw}–{min(38, start_gw + horizon - 1)}**. Ratings are heuristic comparisons, **not statistically calibrated expected points**.")
+st.caption(f"Looking at GW**{start_gw}–{min(38, start_gw + horizon - 1)}**. Scores help compare players; **they are not predicted FPL points**.")
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Players", f"{len(rows):,}")
 c2.metric("Clubs", len(bootstrap.get("teams", [])))
-c3.metric("Upcoming GW", start_gw)
-c4.metric("Horizon", f"{horizon} GW")
+c3.metric("Next GW", start_gw)
+c4.metric("Gameweeks", f"{horizon} GW")
 
-rankings_tab, transfers_tab, method_tab = st.tabs(["📈 Player rankings", "🔁 My transfer options", "🧠 How it works"])
+rankings_tab, transfers_tab, method_tab = st.tabs(["📈 Player rankings", "🔁 Transfer ideas", "📝 How it works"])
 with rankings_tab:
     a, b, c = st.columns([1, 1, 2])
     position = a.selectbox("Position", ["All"] + ["Goalkeeper", "Defender", "Midfielder", "Forward"])
@@ -139,57 +139,70 @@ with transfers_tab:
         st.dataframe(team_df[["Player", "Club", "Position", "Price (£m)", "Rating", "Fixtures"]],
                      hide_index=True, use_container_width=True)
         suggestions = recommend_transfers(rows, squad_ids, float(bank_m), risk)
-        st.subheader("Highest-rated one-transfer swaps")
+        st.subheader("Best one-player transfers")
         if suggestions:
             best = suggestions[0]
             st.success(
-                f"Top rated swap: **{best['Sell']} → {best['Buy']}** "
-                f"({best['Buy club']}). Rating change: **+{best['Rating improvement']:.2f}** "
-                f"over {horizon} GW. Approx. price change: "
+                f"Top suggestion: **{best['Sell']} → {best['Buy']}** "
+                f"({best['Buy club']}). Score improvement: **+{best['Rating improvement']:.2f}** "
+                f"over {horizon} GW. Price difference: "
                 f"**£{best['Approx cost change (£m)']:+.1f}m**."
             )
             st.caption(
-                f"Why: **{best['Buy']}** has a {best['Buy rating']:.2f} rating versus "
-                f"{best['Sell rating']:.2f} for **{best['Sell']}** in the selected window. "
-                f"Fixtures: {best['Upcoming fixtures']}. This is a rule-based explanation, not AI-generated."
+                f"Why this came top: **{best['Buy']}** scored {best['Buy rating']:.2f}, compared with "
+                f"{best['Sell rating']:.2f} for **{best['Sell']}**. "
+                f"Next fixtures: {best['Upcoming fixtures']}. These are scores from my rules, not AI predictions."
             )
             sd = pd.DataFrame(suggestions)
             st.dataframe(sd, hide_index=True, use_container_width=True)
             st.download_button("Download transfer suggestions (CSV)", sd.to_csv(index=False),
                                file_name="fpl_transfer_suggestions.csv", mime="text/csv")
         else:
-            st.warning("No positive-rating transfers met the current risk, price and club limits. Try a different horizon or risk profile.")
+            st.warning("No transfers improved the score within your budget and team limits. Try another gameweek range or transfer style.")
         record = prediction_snapshot(suggestions, int(team_id), selected_team if not demo else "Demo",
                                      start_gw, horizon, risk, float(bank_m), squad_source,
                                      squad_ids=squad_ids)
         record_csv = pd.DataFrame(record).to_csv(index=False)
         st.download_button(
-            "📥 Save timestamped recommendations for evaluation (CSV)", record_csv,
+            "📥 Save recommendations with date and time (CSV)", record_csv,
             file_name=f"fpl_predictions_{team_id}_GW{start_gw}_{horizon}GW.csv", mime="text/csv")
-        st.caption("Save this CSV **before the gameweek deadline** if you want proof of a genuine pre-match recommendation. CSV timestamps are generated by this app, not independently certified.")
-        st.warning("**Budget caveat:** public team picks don't reveal your exact current selling prices. The app approximates them using listed prices. Verify each transfer's real affordability in FPL before acting. Club quotas and same-position swaps are checked; free-transfer counts and points hits are NOT modelled.")
+        st.caption("Save this before the gameweek deadline to show what the app suggested at the time. The file includes a timestamp, but it can still be edited.")
+        st.warning("**Check prices before transferring:** FPL doesn't show your exact selling prices publicly, so this app uses listed prices. It checks positions and the three-per-club rule, but not free transfers or points hits.")
 
 with method_tab:
     st.markdown("""
-    **Data source:** Fantasy Premier League's read-only public JSON endpoints:
-    `bootstrap-static/`, `fixtures/` and `entry/{id}/event/{gw}/picks/`.
+    **Where the data comes from**
 
-    **Heuristic:** 60% recent form + 40% season points-per-game, adjusted for fixture difficulty,
-    minutes played, reported player availability and number of upcoming fixtures. Scores are **relative
-    ratings**, not independently verified expected FPL points.
+    The app reads public Fantasy Premier League player, fixture and squad data.
+    You don't need to log in.
 
-    **Transfer analysis:** compare each player in the latest publicly visible squad with all alternative
-    players in the **same position**. Discard replacements if they breach the three-per-club limit or
-    exceed the approximate budget. Apply the chosen risk filter, then rank by increase in rating.
+    **How players are scored**
 
-    **Risk levels:** Safe requires at least 450 played minutes and 75% next-round availability;
-    Balanced requires 180 minutes and 50%; Aggressive relaxes both. These are simple filters,
-    not calibrated risk models. Unavailable players are excluded.
+    I combine recent form (60%) with points per game this season (40%).
+    I also take account of the next fixtures, minutes played and player availability.
+    A higher score means this app prefers that player. **It isn't a prediction of exact FPL points.**
+    Fixture difficulty (FDR) is FPL's own measure of how tough a match looks.
 
-    **Limitations:** There is no AI/LLM integration in this first version. Public picks usually reflect
-    the most recently locked gameweek, so manual edits might be necessary. The app does not know exact
-    selling values, hits, chips, predicted lineups, or injuries beyond FPL's published player fields.
-    It doesn't execute FPL transfers. API access can change or be blocked. CSV timestamps are not
-    tamper-proof and do not demonstrate predictive success before results are available.
+    **How transfers are picked**
+
+    The app checks possible replacements in the same position, removes options
+    that look too expensive or would break the three-per-club rule, and then
+    shows the swaps that improve the score most.
+
+    **Transfer styles**
+
+    Safe favours regular starters who are likely to be available.
+    Balanced gives you more choices. Aggressive allows riskier options.
+    These are simple cut-offs, not guarantees.
+
+    **What it can't do yet**
+
+    There's no AI agent or chatbot in this version. It also doesn't know your
+    exact selling prices, free transfers, points hits, or every injury update.
+    Your publicly visible squad may be a gameweek behind, so check it before using
+    the suggestions. No transfers are made automatically.
+
+    The saved CSV records what the app recommended, but results over several
+    gameweeks are needed to judge whether the suggestions are any good.
     """)
     st.caption("Portfolio project. Not affiliated with the Premier League or Fantasy Premier League.")
