@@ -5,6 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from demo_data import make_demo
+from ai_agent import answer_question, AIError
 from fpl_core import (FPLError, load_live_data, load_team_picks, make_player_rows,
                       recommend_transfers, validate_squad, prediction_snapshot)
 
@@ -78,7 +79,7 @@ c2.metric("Clubs", len(bootstrap.get("teams", [])))
 c3.metric("Next GW", start_gw)
 c4.metric("Gameweeks", f"{horizon} GW")
 
-rankings_tab, transfers_tab, method_tab = st.tabs(["📈 Player rankings", "🔁 Transfer ideas", "📝 How it works"])
+rankings_tab, transfers_tab, ai_tab, method_tab = st.tabs(["📈 Player rankings", "🔁 Transfer ideas", "🤖 AI analyst", "📝 How it works"])
 with rankings_tab:
     a, b, c = st.columns([1, 1, 2])
     position = a.selectbox("Position", ["All"] + ["Goalkeeper", "Defender", "Midfielder", "Forward"])
@@ -168,6 +169,36 @@ with transfers_tab:
             file_name=f"fpl_predictions_{team_id}_GW{start_gw}_{horizon}GW.csv", mime="text/csv")
         st.caption("Save this before the gameweek deadline to show what the app suggested at the time. The file includes a timestamp, but it can still be edited.")
         st.warning("**Check prices before transferring:** FPL doesn't show your exact selling prices publicly, so this app uses listed prices. It checks positions and the three-per-club rule, but not free transfers or points hits.")
+
+with ai_tab:
+    st.subheader("Ask the AI analyst")
+    st.markdown("Ask about your FPL squad, player form or possible transfers. The AI checks this app's real data using Python tools.")
+    st.caption("This feature uses a language model and read-only tools. It cannot make FPL transfers, and it can still make mistakes.")
+    st.markdown("[Get your Gemini API key from Google AI Studio](https://aistudio.google.com/apikey). Free usage may be available within Google's limits. Never put a key on GitHub.")
+    try:
+        saved_key = st.secrets.get("GEMINI_API_KEY", "")
+    except Exception:
+        saved_key = ""
+    with st.form("ai_form"):
+        entered_key = st.text_input("Gemini API key", type="password",
+                                    help="Only the app server sends this key to Google's API. Don't share it in chat.") if not saved_key else ""
+        question = st.text_area("Ask about your selected team",
+                                "Which transfer should I consider over the next three gameweeks, and why?", height=90)
+        ask = st.form_submit_button("Ask AI")
+    if ask:
+        if not squad_ids or validate_squad(rows, squad_ids):
+            st.error("Check your 15-player squad in Transfer ideas first.")
+        else:
+            with st.spinner("Checking FPL data..."):
+                try:
+                    answer, used = answer_question(question, saved_key or entered_key, rows, squad_ids,
+                                                   float(bank_m), risk, start_gw, horizon)
+                    st.markdown(answer)
+                    if used:
+                        st.caption("Data tools used: " + ", ".join(used) + ". No transfers were made.")
+                except AIError as exc:
+                    st.error(str(exc))
+    st.info("No API key? The normal player rankings and transfer recommendations still work.")
 
 with method_tab:
     st.markdown("""
